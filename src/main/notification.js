@@ -1,6 +1,12 @@
 const {Notification, ipcMain, nativeImage} = require('electron');
 const path = require('path');
 
+// Snap/systemd capture stdout into the journal, so logging raw notification
+// text (sender, subject, message body) by default would put private mail
+// content into logs the user never asked to persist. Only log it when the
+// app is explicitly launched with --debug.
+const DEBUG = process.argv.includes('--debug');
+
 function setupNotifications(mainWindow, iconPath) {
 
   function showAppNotification(title, body) {
@@ -43,7 +49,11 @@ function setupNotifications(mainWindow, iconPath) {
   }
 
   ipcMain.on('new-notification', (event, data) => {
-    console.log('Received notification request:', data);
+    if (DEBUG) {
+      console.log('Received notification request:', data);
+    } else {
+      console.log('Received notification request');
+    }
 
     showAppNotification(data.title, data.body);
   });

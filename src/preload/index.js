@@ -436,7 +436,7 @@ contextBridge.exposeInMainWorld('electron', {
 
     document.addEventListener('outlook-ew-notification', (event) => {
       const detail = (event && event.detail) || {};
-      console.log('🔔 [OutlookNotify] Intercepted native Notification call:', detail.title);
+      console.log('🔔 [OutlookNotify] Intercepted native Notification call');
       throttledSendNativeNotification({
         title: detail.title || 'Outlook',
         body: detail.body || ''
