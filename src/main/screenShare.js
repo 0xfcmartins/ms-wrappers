@@ -5,6 +5,16 @@ const { StreamSelector } = require('../display-capture');
 let _mainWindow = null;
 let _streamSelector = null;
 
+// System-audio capture ('loopback') only exists on Windows and macOS. On Linux
+// Chromium cannot honour it and the whole getDisplayMedia() call can fail, so
+// share video only there.
+function buildDisplayMediaStreams(source) {
+  if (process.platform === 'linux') {
+    return { video: source };
+  }
+  return { video: source, audio: 'loopback' };
+}
+
 function init(mainWindow) {
   _mainWindow = mainWindow;
   if (!_mainWindow) return;
@@ -21,14 +31,15 @@ function init(mainWindow) {
         if (selectedSource) {
           console.log(`[ScreenShare] Source selected: ${selectedSource.name} (${selectedSource.id})`);
           global.selectedScreenShareSource = selectedSource;
-          callback({ video: selectedSource, audio: 'loopback' });
+          callback(buildDisplayMediaStreams(selectedSource));
         } else {
           console.log('[ScreenShare] Selection cancelled by user');
-          callback({ video: null, audio: null });
+          // An empty object denies the request; { video: null } is not a valid answer.
+          callback({});
         }
       } catch (error) {
         console.error('[ScreenShare] Error during source selection:', error);
-        callback({ video: null, audio: null });
+        callback({});
       }
     });
   });

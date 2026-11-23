@@ -37,6 +37,8 @@ if (!fs.existsSync(buildDir)) {
 console.log('Copying source files...');
 copyRecursiveSync(path.join(__dirname, 'src'), buildDir);
 copyRecursiveSync(path.join(appDir, 'icons'), path.join(buildDir, 'icons'));
+// Per-app electron-builder hooks (e.g. teams' afterPack); no-op for apps without them.
+copyRecursiveSync(path.join(appDir, 'build-scripts'), path.join(buildDir, 'build-scripts'));
 
 // Copy snap directory if it exists
 if (fs.existsSync(path.join(appDir, 'snap'))) {

@@ -11,6 +11,11 @@ const path = require('path');
 // Store reference to active StreamSelector instance for IPC handlers
 let activeStreamSelector = null;
 
+function isWaylandSession() {
+  return process.platform === 'linux' &&
+    (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
+}
+
 // Set up global IPC handlers
 ipcMain.on('source-selected', (event, source) => {
   try {
@@ -71,6 +76,15 @@ class StreamSelector {
       if (this.sources.length === 0) {
         console.error('[StreamSelector] No desktop sources available');
         this.handleSelection(null);
+        return;
+      }
+
+      // On Wayland getSources() goes through the xdg-desktop-portal picker and
+      // returns exactly the source the user chose there; showing our own picker
+      // on top would ask the same question twice.
+      if (isWaylandSession() && this.sources.length === 1) {
+        console.log('[StreamSelector] Wayland portal returned the chosen source, skipping picker');
+        this.handleSelection(this.sources[0]);
         return;
       }
 
