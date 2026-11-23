@@ -32,6 +32,9 @@ const {validateIpcChannel, allowedChannels} = require('./security/ipcValidator')
 const screenShare = require('./main/screenShare');
 const {applyEnvironment} = require('./main/environment');
 const {registerWebAuthn} = require('./main/webauthn');
+const teamsLinks = require('./main/teamsLinks');
+
+const isTeamsApp = appConfig.snapName === 'teams-ew';
 
 // Enhanced error handling
 function setupGlobalErrorHandling() {
@@ -847,7 +850,67 @@ if (!gotTheLock) {
             return {action: 'deny'};
         };
 
+        const inAppWindowOptions = () => ({
+            icon,
+            title: appConfig.name,
+            frame: true,
+            webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true,
+                preload: path.resolve(__dirname, 'preload', 'index.js'),
+                partition: 'persist:' + appConfig.snapName,
+                webSecurity: true,
+            }
+        });
+
+        // Teams: only Teams and Microsoft sign-in stay in-app (src/main/teamsLinks.js).
+        const handleTeamsWindowOpen = (details) => {
+            switch (teamsLinks.classifyWindowOpen(details.url)) {
+            case 'popup':
+            case 'internal':
+                return {action: 'allow', overrideBrowserWindowOptions: inAppWindowOptions()};
+            case 'external':
+                return openExternalUrl(details.url);
+            default:
+                return {action: 'deny'};
+            }
+        };
+
+        // Teams opens many plain links as window.open('about:blank') and then sets
+        // the new window's location. Catch that first navigation and send it to the
+        // browser instead, closing the empty pop-up it leaves behind. Real pop-outs
+        // (chat, meeting) render into the blank window and never navigate away.
+        const guardTeamsBlankPopup = (childWindow) => {
+            let lastRedirected = '';
+            const sendToBrowser = (url) => {
+                lastRedirected = url;
+                openExternalUrl(url);
+                const current = childWindow.webContents.getURL();
+                if (teamsLinks.isBlankUrl(current) && !childWindow.isDestroyed()) {
+                    childWindow.close();
+                }
+            };
+            childWindow.webContents.on('will-navigate', (event, url) => {
+                if (!teamsLinks.isExternalUrl(url)) return;
+                event.preventDefault();
+                sendToBrowser(url);
+            });
+            // Fallback for navigations started by the opener, in case they do not
+            // surface as will-navigate on the child.
+            childWindow.webContents.on('did-start-navigation', (event, legacyUrl, isInPlace, legacyIsMainFrame) => {
+                const url = event.url ?? legacyUrl;
+                const isMainFrame = event.isMainFrame ?? legacyIsMainFrame;
+                if (!isMainFrame || url === lastRedirected || !teamsLinks.isExternalUrl(url)) return;
+                childWindow.webContents.stop();
+                sendToBrowser(url);
+            });
+        };
+
         window.webContents.setWindowOpenHandler((details) => {
+            if (isTeamsApp) {
+                return handleTeamsWindowOpen(details);
+            }
+
             const allowedUrls = [
                 new URL(appConfig.url).hostname,
                 'login.microsoftonline.com',
@@ -893,7 +956,10 @@ if (!gotTheLock) {
         // Configure windows the page opens itself (e.g. a calendar/compose pop-out)
         // the same way we configure our own windows, instead of leaving them with
         // Electron's bare defaults.
-        window.webContents.on('did-create-window', (childWindow) => {
+        window.webContents.on('did-create-window', (childWindow, details) => {
+            if (isTeamsApp && teamsLinks.isBlankUrl(details.url)) {
+                guardTeamsBlankPopup(childWindow);
+            }
             childWindow.removeMenu();
             childWindow.webContents.setUserAgent(appConfig.userAgent);
             setupZoomControls(childWindow);

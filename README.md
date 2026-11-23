@@ -86,6 +86,28 @@ security key would hang. On `login.microsoftonline.com`, `login.microsoft.com` a
   the server offers another method (Authenticator, SMS, ...).
 - **Tests:** `npm test` (uses fake `fido2-tools` from `test/webauthn/fake-bin`).
 
+## Teams specifics
+These only apply to `teams-ew`; Outlook keeps its own behaviour.
+
+- **Screen sharing on Wayland:** the snap is built from electron-builder's template, whose
+  runtime ships no `libpipewire`, so Chromium fell back to X11 capture and shared a black
+  screen. `apps/teams/build-scripts/bundle-pipewire.js` (electron-builder `afterPack`) bundles
+  the PipeWire client from Ubuntu 22.04 (SHA-256 pinned) and the snap uses `base: core22`.
+  The stream still comes from the host through xdg-desktop-portal: on Wayland the system
+  picker is the only one shown. System audio is not shared on Linux (Electron supports
+  `loopback` audio on Windows/macOS only).
+- **Notifications:** `window.Notification` and service-worker `showNotification` are replaced
+  in the page's main world (`webFrame.executeJavaScript`, not an inline `<script>`, which a
+  page CSP can block) and shown as desktop notifications. Clicking one focuses the window and
+  runs Teams' own click handler (opens the chat/call). In-app toasts are deduplicated against
+  the Notification API.
+- **Links:** only Teams and Microsoft sign-in hosts open inside the app
+  (`src/main/teamsLinks.js`, tests in `test/teams/`); every other `http(s)` link, including
+  links Teams opens through a blank pop-up, goes to the system browser.
+- **Local install:** `sudo snap install build/teams/dist/teams-ew_<version>_amd64.snap --dangerous`,
+  then connect the interfaces a `--dangerous` install does not auto-connect:
+  `sudo snap connect teams-ew:camera`, `teams-ew:audio-record`, `teams-ew:pulseaudio`, `teams-ew:alsa`.
+
 ## Project Structure
 ``` 
     .
