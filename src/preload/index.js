@@ -24,7 +24,12 @@ try {
 }
 
 try {
-  const { contextBridge, ipcRenderer } = require('electron');
+  const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+  // Teams gets its own notification path (setupTeamsNotificationBridge below);
+  // every other page (Outlook) keeps the original interceptor untouched.
+  const isTeamsPage = /(^|\.)teams\.(cloud\.microsoft|microsoft\.com|live\.com)$/
+    .test(window.location.hostname);
 
   // Duplicated from src/security/ipcValidator.js rather than required dynamically:
   // sandboxed preload scripts (the default since Electron 20, and always on for
@@ -358,7 +363,7 @@ contextBridge.exposeInMainWorld('electron', {
               const messagePreview = notificationContainer.querySelector('span[id^="cn-normal-notification-main-content-"]')?.innerText.trim();
 
               if (sender && messagePreview) {
-                throttledSendNotification({
+                sendTeamsNotification({
                   title: sender,
                   body: messagePreview
                 });
@@ -374,7 +379,7 @@ contextBridge.exposeInMainWorld('electron', {
 
                   const message = parseNotificationHtml(notificationButton.outerHTML);
 
-                  throttledSendNotification({
+                  sendTeamsNotification({
                     title: message.title,
                     body: message.text
                   });
@@ -444,9 +449,150 @@ contextBridge.exposeInMainWorld('electron', {
     });
   }
 
+  // Teams can raise the same message twice: once as an in-app toast (DOM
+  // observer above) and once through the Notification API (bridge below).
+  // Drop repeats of the same title+body within a short window.
+  const TEAMS_DEDUPE_MS = 4000;
+  const recentTeamsNotifications = new Map();
+
+  function sendTeamsNotification(data) {
+    const title = String(data.title || '').trim();
+    const body = String(data.body || '').trim();
+    if (!title && !body) return;
+
+    const now = Date.now();
+    for (const [key, seenAt] of recentTeamsNotifications) {
+      if (now - seenAt > TEAMS_DEDUPE_MS) recentTeamsNotifications.delete(key);
+    }
+    const key = `${title}\u0000${body}`;
+    if (recentTeamsNotifications.has(key)) return;
+    recentTeamsNotifications.set(key, now);
+
+    const payload = {title: title || 'Microsoft Teams', body: body.slice(0, 300)};
+    if (typeof data.id === 'string') payload.id = data.id;
+    ipcRenderer.send('new-notification', payload);
+  }
+
+  // The Outlook interceptor injects an inline <script>, which a page CSP without
+  // 'unsafe-inline' silently blocks. webFrame.executeJavaScript() from the
+  // preload runs in the page's MAIN world before its scripts and is not subject
+  // to CSP (same mechanism as the WebAuthn block at the top of this file).
+  //
+  // Unlike the Outlook patch, this one keeps the Notification instance alive and
+  // fires its own onclick / 'click' listeners when the desktop notification is
+  // clicked, so Teams opens the chat or call the notification came from.
+  // Only strings cross the world boundary (CustomEvent detail as JSON).
+  const TEAMS_NOTIFICATION_PATCH = `(function () {
+    if (window.__teamsEwNotifyPatched) return;
+    window.__teamsEwNotifyPatched = true;
+
+    var MAX_PENDING = 50;
+    var pending = new Map();
+    var seq = 0;
+
+    function report(detail) {
+      try {
+        document.dispatchEvent(new CustomEvent('teams-ew-notification', {detail: JSON.stringify(detail)}));
+      } catch (e) { /* never break the page over a notification */ }
+    }
+
+    function fire(target, type) {
+      var event = new Event(type);
+      var handler = target['on' + type];
+      try {
+        if (typeof handler === 'function') handler.call(target, event);
+      } catch (e) { console.error('[teams-ew] notification ' + type + ' handler failed', e); }
+      target.dispatchEvent(event);
+    }
+
+    class TeamsEwNotification extends EventTarget {
+      constructor(title, options) {
+        super();
+        options = options || {};
+        this.title = String(title == null ? '' : title);
+        this.body = options.body == null ? '' : String(options.body);
+        this.tag = options.tag == null ? '' : String(options.tag);
+        this.icon = options.icon || '';
+        this.data = options.data === undefined ? null : options.data;
+        this.silent = !!options.silent;
+        this.requireInteraction = !!options.requireInteraction;
+        this.onclick = null;
+        this.onclose = null;
+        this.onerror = null;
+        this.onshow = null;
+
+        var id = 'teams-ew-' + (++seq);
+        Object.defineProperty(this, '__teamsEwId', {value: id});
+        pending.set(id, this);
+        if (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value);
+
+        report({id: id, title: this.title, body: this.body});
+        var self = this;
+        setTimeout(function () { fire(self, 'show'); }, 0);
+      }
+
+      close() {
+        if (pending.delete(this.__teamsEwId)) fire(this, 'close');
+      }
+
+      static get permission() { return 'granted'; }
+      static get maxActions() { return 0; }
+      static requestPermission(callback) {
+        if (typeof callback === 'function') callback('granted');
+        return Promise.resolve('granted');
+      }
+    }
+
+    document.addEventListener('teams-ew-notification-clicked', function (event) {
+      var notification = pending.get(String(event.detail));
+      if (!notification) return;
+      pending.delete(notification.__teamsEwId);
+      fire(notification, 'click');
+    });
+
+    window.Notification = TeamsEwNotification;
+
+    // Service-worker notifications are not displayed by Electron; route them
+    // too. Their click is handled inside the worker, so main only focuses the window.
+    if (window.ServiceWorkerRegistration && ServiceWorkerRegistration.prototype.showNotification) {
+      ServiceWorkerRegistration.prototype.showNotification = function (title, options) {
+        report({title: String(title == null ? '' : title), body: (options && options.body) ? String(options.body) : ''});
+        return Promise.resolve();
+      };
+    }
+  })();`;
+
+  function setupTeamsNotificationBridge() {
+    document.addEventListener('teams-ew-notification', (event) => {
+      let detail = {};
+      try {
+        detail = JSON.parse(String(event.detail || '{}'));
+      } catch {
+        return;
+      }
+      sendTeamsNotification({
+        id: typeof detail.id === 'string' ? detail.id : undefined,
+        title: detail.title,
+        body: detail.body
+      });
+    });
+
+    // Main process reports which desktop notification was clicked.
+    ipcRenderer.on('notification-clicked', (_event, id) => {
+      document.dispatchEvent(new CustomEvent('teams-ew-notification-clicked', {detail: String(id)}));
+    });
+
+    webFrame.executeJavaScript(TEAMS_NOTIFICATION_PATCH)
+      .catch((error) => console.error('[TeamsNotify] Could not patch Notification:', error));
+  }
+
   // Inject as early as possible (before the page's own scripts run) so we patch
   // window.Notification before anything can cache a reference to the original.
-  setupNotificationApiInterceptor();
+  if (isTeamsPage) {
+    setupTeamsNotificationBridge();
+  } else {
+    setupNotificationApiInterceptor();
+  }
 
 } catch (error) {
   console.error('❌ Error executing preload script:', error);

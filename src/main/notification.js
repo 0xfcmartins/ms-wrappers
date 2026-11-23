@@ -9,7 +9,9 @@ const DEBUG = process.argv.includes('--debug');
 
 function setupNotifications(mainWindow, iconPath) {
 
-  function showAppNotification(title, body) {
+  // onClick (optional) runs after the window is focused; Teams uses it to hand
+  // the click back to the page's own Notification handler.
+  function showAppNotification(title, body, onClick) {
     try {
       const notificationIcon = iconPath ? nativeImage.createFromPath(iconPath) : null;
       if (!notificationIcon || notificationIcon.isEmpty()) {
@@ -34,6 +36,13 @@ function setupNotifications(mainWindow, iconPath) {
         } else {
           console.log('No valid window found to focus');
         }
+        if (typeof onClick === 'function') {
+          try {
+            onClick();
+          } catch (error) {
+            console.error('Notification click callback failed:', error);
+          }
+        }
       });
       
       notification.show();
@@ -55,7 +64,17 @@ function setupNotifications(mainWindow, iconPath) {
       console.log('Received notification request');
     }
 
-    showAppNotification(data.title, data.body);
+    // Only Teams sends an id (see preload's Teams notification bridge); the
+    // click is reported back to the webContents that raised the notification.
+    const id = data && typeof data.id === 'string' ? data.id : null;
+    const sender = event.sender;
+    const onClick = id
+      ? () => {
+        if (!sender.isDestroyed()) sender.send('notification-clicked', id);
+      }
+      : null;
+
+    showAppNotification(data.title, data.body, onClick);
   });
 
   console.log('Notification event loaded!');
