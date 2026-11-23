@@ -35,7 +35,7 @@ const screenShare = require('./main/screenShare');
 const {applyEnvironment} = require('./main/environment');
 const {registerWebAuthn} = require('./main/webauthn');
 const teamsLinks = require('./main/teamsLinks');
-const {warnAboutMissingConnections} = require('./main/snapConnections');
+const {createConnectionNotifier} = require('./main/snapConnections');
 
 const isTeamsApp = appConfig.snapName === 'teams-ew';
 
@@ -440,9 +440,20 @@ if (!gotTheLock) {
             // Pin it on the session so every webContents in it agrees.
             targetSession.setUserAgent(appConfig.userAgent);
             mainWindow.webContents.setUserAgent(appConfig.userAgent);
+            // Only apps with `requiredSnapPlugs` (teams-ew) get a notifier; null otherwise.
+            // The first camera/microphone request (joining a call, device settings)
+            // checks the snap connections, so the warning shows when it matters.
+            const {clipboard} = require('electron');
+            const connectionNotifier = createConnectionNotifier(
+                {app, dialog, clipboard}, () => mainWindow, appConfig);
+
             mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
                 console.log(`Permission requested: ${permission}`);
                 const allowedPermissions = appConfig.permissions || [];
+
+                if (permission === 'media' && connectionNotifier) {
+                    connectionNotifier.check();
+                }
 
                 if (permission === 'camera' || permission === 'microphone') {
                     console.log(`Permission ${permission} allowed (required for video calls)`);
@@ -1041,14 +1052,6 @@ if (!gotTheLock) {
             });
 
             notificationApi = setupNotifications(mainWindow, icon);
-
-            // Only apps with `requiredSnapPlugs` in their config (teams-ew) check this.
-            // Delayed so the dialog does not compete with the first page load.
-            setTimeout(() => {
-                const {clipboard} = require('electron');
-                warnAboutMissingConnections({app, dialog, clipboard}, mainWindow, appConfig)
-                    .catch(err => console.error('[SnapConnections] Check failed:', err));
-            }, 8000);
 
             setInterval(() => {
                 if (global.gc) {

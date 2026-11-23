@@ -68,21 +68,7 @@ const PLUG_PURPOSE = {
   'audio-record': 'microphone in calls',
 };
 
-/**
- * Check once and, if something is missing, show a dialog with the commands.
- * @param {{app: Electron.App, dialog: Electron.Dialog, clipboard: Electron.Clipboard}} electron
- * @param {Electron.BrowserWindow} window
- * @param {{snapName: string, name: string, requiredSnapPlugs?: string[]}} appConfig
- */
-async function warnAboutMissingConnections({app, dialog, clipboard}, window, appConfig) {
-  const plugs = appConfig.requiredSnapPlugs;
-  if (!process.env.SNAP || !Array.isArray(plugs) || plugs.length === 0) return;
-
-  const stateFile = path.join(app.getPath('userData'), STATE_FILE);
-  const dismissed = readDismissed(stateFile);
-  const missing = await findMissingPlugs(plugs, isConnected, dismissed);
-  if (missing.length === 0 || !window || window.isDestroyed()) return;
-
+async function showMissingDialog({dialog, clipboard}, window, appConfig, missing, stateFile, dismissed) {
   const commands = connectCommands(appConfig.snapName, missing);
   const features = missing.map((plug) => `• ${PLUG_PURPOSE[plug] || plug}`).join('\n');
   console.warn(`[SnapConnections] Not connected: ${missing.join(', ')}`);
@@ -103,4 +89,37 @@ async function warnAboutMissingConnections({app, dialog, clipboard}, window, app
   if (checkboxChecked) writeDismissed(stateFile, [...new Set([...dismissed, ...missing])]);
 }
 
-module.exports = {findMissingPlugs, connectCommands, warnAboutMissingConnections};
+/**
+ * Build the on-demand check. Returns null when there is nothing to check
+ * (not running as a snap, or the app config lists no plugs), so callers can
+ * skip it entirely.
+ *
+ * check() is meant to be called when the page asks for camera/microphone
+ * (a 'media' permission request, i.e. joining a call or opening device
+ * settings). It runs at most once per app session and never overlaps.
+ * @param {{app: Electron.App, dialog: Electron.Dialog, clipboard: Electron.Clipboard}} electron
+ * @param {() => Electron.BrowserWindow|null} getWindow
+ * @param {{snapName: string, name: string, requiredSnapPlugs?: string[]}} appConfig
+ */
+function createConnectionNotifier(electron, getWindow, appConfig) {
+  const plugs = appConfig.requiredSnapPlugs;
+  if (!process.env.SNAP || !Array.isArray(plugs) || plugs.length === 0) return null;
+
+  let done = false;
+  return {
+    check() {
+      if (done) return;
+      done = true;
+      (async () => {
+        const stateFile = path.join(electron.app.getPath('userData'), STATE_FILE);
+        const dismissed = readDismissed(stateFile);
+        const missing = await findMissingPlugs(plugs, isConnected, dismissed);
+        const window = getWindow();
+        if (missing.length === 0 || !window || window.isDestroyed()) return;
+        await showMissingDialog(electron, window, appConfig, missing, stateFile, dismissed);
+      })().catch((error) => console.error('[SnapConnections] Check failed:', error));
+    },
+  };
+}
+
+module.exports = {findMissingPlugs, connectCommands, createConnectionNotifier};
