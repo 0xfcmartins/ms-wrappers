@@ -66,7 +66,10 @@ const allowedChannels = new Set([
   // Connection management
   'offline-retry',
   'stop-sharing',
-  'preload-executed'
+  'preload-executed',
+
+  // Teams page asked for camera/microphone (snap connection check)
+  'media-requested'
 ]);
 
 /**

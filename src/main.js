@@ -236,6 +236,7 @@ if (!gotTheLock) {
 
     let mainWindow = null;
     let notificationApi = null;
+    let connectionNotifier = null;
 
     app.on('second-instance', () => {
         if (mainWindow) {
@@ -443,8 +444,11 @@ if (!gotTheLock) {
             // Only apps with `requiredSnapPlugs` (teams-ew) get a notifier; null otherwise.
             // The first camera/microphone request (joining a call, device settings)
             // checks the snap connections, so the warning shows when it matters.
+            // On Wayland 'use-fake-ui-for-media-stream' auto-grants media without
+            // reaching this handler, so the page's getUserMedia() also reports it
+            // ('media-requested', see preload).
             const {clipboard} = require('electron');
-            const connectionNotifier = createConnectionNotifier(
+            connectionNotifier = createConnectionNotifier(
                 {app, dialog, clipboard}, () => mainWindow, appConfig);
 
             mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
@@ -1034,6 +1038,10 @@ if (!gotTheLock) {
 
             // IPC Handlers for screen sharing and preview management
             setupScreenSharingIpcHandlers();
+
+            ipcMain.on('media-requested', () => {
+                if (connectionNotifier) connectionNotifier.check();
+            });
 
             // FIDO2 security keys on sign-in pages; must be registered before any page loads
             registerWebAuthn(ipcMain);

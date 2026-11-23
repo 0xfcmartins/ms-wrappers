@@ -75,7 +75,8 @@ try {
     'get-custom-bg-list',
     'offline-retry',
     'stop-sharing',
-    'preload-executed'
+    'preload-executed',
+    'media-requested'
   ]);
 
   contextBridge.exposeInMainWorld('api', {
@@ -562,6 +563,34 @@ contextBridge.exposeInMainWorld('electron', {
     }
   })();`;
 
+  // Report the first getUserMedia() call of the page (joining a call, turning on
+  // the camera) so main can check the snap's camera / microphone connections.
+  // Observes only; the call itself goes through unchanged.
+  const TEAMS_MEDIA_PATCH = `(function () {
+    if (window.__teamsEwMediaPatched) return;
+    window.__teamsEwMediaPatched = true;
+    var mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') return;
+    var original = mediaDevices.getUserMedia.bind(mediaDevices);
+    mediaDevices.getUserMedia = function (constraints) {
+      try {
+        document.dispatchEvent(new CustomEvent('teams-ew-media-requested'));
+      } catch (e) { /* never break the call over the check */ }
+      return original(constraints);
+    };
+  })();`;
+
+  function setupTeamsMediaReport() {
+    let reported = false;
+    document.addEventListener('teams-ew-media-requested', () => {
+      if (reported) return;
+      reported = true;
+      ipcRenderer.send('media-requested');
+    });
+    webFrame.executeJavaScript(TEAMS_MEDIA_PATCH)
+      .catch((error) => console.error('[TeamsMedia] Could not observe getUserMedia:', error));
+  }
+
   function setupTeamsNotificationBridge() {
     document.addEventListener('teams-ew-notification', (event) => {
       let detail = {};
@@ -590,6 +619,7 @@ contextBridge.exposeInMainWorld('electron', {
   // window.Notification before anything can cache a reference to the original.
   if (isTeamsPage) {
     setupTeamsNotificationBridge();
+    setupTeamsMediaReport();
   } else {
     setupNotificationApiInterceptor();
   }
