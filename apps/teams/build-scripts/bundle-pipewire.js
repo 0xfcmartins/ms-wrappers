@@ -137,5 +137,11 @@ exports.default = async function bundlePipewire(context) {
     copyInto(path.join(extractDir, 'usr', 'share', 'pipewire', conf), path.join(pwOut, 'conf'));
   }
 
+  // Expat (MIT) + LGPL-2.1+: ship each package's copyright file with the binaries.
+  for (const name of Object.keys(PACKAGES)) {
+    const pkg = name.split('_')[0];
+    copyInto(path.join(extractDir, 'usr', 'share', 'doc', pkg, 'copyright'), path.join(pwOut, 'licenses'), `${pkg}.copyright`);
+  }
+
   console.log(`[pipewire] Bundled PipeWire ${VERSION} client into ${outDir}`);
 };

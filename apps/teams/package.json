@@ -1,6 +1,6 @@
 {
   "name": "teams-ew",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Unofficial Electron wrapper for Microsoft Teams, built for Linux desktop.",
   "main": "main.js",
   "homepage": "https://github.com/0xfcmartins/teams-ew",
@@ -60,7 +60,6 @@
         "removable-media",
         "opengl",
         "browser-support",
-        "process-control",
         "system-observe",
         "hardware-observe",
         "network-manager-observe",
