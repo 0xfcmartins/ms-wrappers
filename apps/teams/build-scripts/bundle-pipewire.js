@@ -18,6 +18,7 @@
 //   pipewire/spa-0.2/{support,videoconvert}/*.so   SPA_PLUGIN_DIR
 //   pipewire/conf/client{,-rt}.conf      PIPEWIRE_CONFIG_DIR
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const {execFileSync} = require('child_process');
@@ -45,12 +46,32 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+const DOWNLOAD_ATTEMPTS = 3;
+
 async function download(name, dest) {
-  const response = await fetch(BASE_URL + name);
-  if (!response.ok) {
-    throw new Error(`[pipewire] Download failed for ${name}: HTTP ${response.status}`);
+  let lastError = null;
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(BASE_URL + name);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      fs.writeFileSync(dest, Buffer.from(await response.arrayBuffer()));
+      return;
+    } catch (error) {
+      lastError = error;
+      console.warn(`[pipewire] Download of ${name} failed (attempt ${attempt}/${DOWNLOAD_ATTEMPTS}): ${error.message}`);
+      if (attempt < DOWNLOAD_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+    }
   }
-  fs.writeFileSync(dest, Buffer.from(await response.arrayBuffer()));
+  throw new Error(`[pipewire] Download failed for ${name}: ${lastError.message}`, {cause: lastError});
+}
+
+// Outside the build dir (build.js rebuilds it from scratch), so the pinned
+// .deb files are downloaded once per machine.
+function cacheRoot() {
+  const base = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+  return path.join(base, 'ms-wrappers', 'pipewire');
 }
 
 async function fetchVerified(cacheDir, name, expectedHash) {
@@ -83,8 +104,7 @@ exports.default = async function bundlePipewire(context) {
     return;
   }
 
-  const projectDir = context.packager.projectDir;
-  const cacheDir = path.join(projectDir, '.pipewire-cache');
+  const cacheDir = cacheRoot();
   const extractDir = path.join(cacheDir, 'extract');
   fs.mkdirSync(cacheDir, {recursive: true});
   fs.rmSync(extractDir, {recursive: true, force: true});

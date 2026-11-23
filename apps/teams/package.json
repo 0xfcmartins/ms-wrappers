@@ -22,8 +22,7 @@
     "productName": "Microsoft Teams",
     "files": [
       "**/*",
-      "!build-scripts/**",
-      "!.pipewire-cache/**"
+      "!build-scripts/**"
     ],
     "afterPack": "build-scripts/bundle-pipewire.js",
     "linux": {
