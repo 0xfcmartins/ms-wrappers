@@ -104,6 +104,10 @@ These only apply to `teams-ew`; Outlook keeps its own behaviour.
 - **Links:** only Teams and Microsoft sign-in hosts open inside the app
   (`src/main/teamsLinks.js`, tests in `test/teams/`); every other `http(s)` link, including
   links Teams opens through a blank pop-up, goes to the system browser.
+- **Missing connections:** the Store does not auto-connect `camera` / `audio-record`. At startup
+  the snap checks the interfaces listed in `requiredSnapPlugs` (`apps/teams/config.json`) with
+  `snapctl is-connected` and, if any is missing, shows a dialog with the `snap connect` commands
+  (copy button, "don't show again"). If the check itself fails, no dialog is shown.
 - **Local install:** `sudo snap install build/teams/dist/teams-ew_<version>_amd64.snap --dangerous`,
   then connect the interfaces a `--dangerous` install does not auto-connect:
   `sudo snap connect teams-ew:camera`, `teams-ew:audio-record`, `teams-ew:pulseaudio`, `teams-ew:alsa`.

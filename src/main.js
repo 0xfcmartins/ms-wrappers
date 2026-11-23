@@ -22,6 +22,8 @@ setupLogging();
  * @property {string} desktopName - Display name used in desktop environments
  * @property {string} desktopCategories - Categories for desktop environment integration
  * @property {boolean} notifications - Enable native notifications
+ * @property {string[]} [requiredSnapPlugs] - Snap interfaces to check at startup; a dialog lists the
+ *   `snap connect` commands for any that are not connected (see main/snapConnections.js)
  */
 const appConfig = require('./app-config.json');
 
@@ -33,6 +35,7 @@ const screenShare = require('./main/screenShare');
 const {applyEnvironment} = require('./main/environment');
 const {registerWebAuthn} = require('./main/webauthn');
 const teamsLinks = require('./main/teamsLinks');
+const {warnAboutMissingConnections} = require('./main/snapConnections');
 
 const isTeamsApp = appConfig.snapName === 'teams-ew';
 
@@ -1038,6 +1041,14 @@ if (!gotTheLock) {
             });
 
             notificationApi = setupNotifications(mainWindow, icon);
+
+            // Only apps with `requiredSnapPlugs` in their config (teams-ew) check this.
+            // Delayed so the dialog does not compete with the first page load.
+            setTimeout(() => {
+                const {clipboard} = require('electron');
+                warnAboutMissingConnections({app, dialog, clipboard}, mainWindow, appConfig)
+                    .catch(err => console.error('[SnapConnections] Check failed:', err));
+            }, 8000);
 
             setInterval(() => {
                 if (global.gc) {

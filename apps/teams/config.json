@@ -4,7 +4,7 @@
   "iconFile": "icon.png",
   "trayIconFile": "tray.png",
   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
-  "notifications" : false,
+  "notifications": false,
   "windowOptions": {
     "width": 1200,
     "height": 900,
@@ -30,6 +30,10 @@
     "background-sync",
     "background-fetch",
     "idle-detection"
+  ],
+  "requiredSnapPlugs": [
+    "camera",
+    "audio-record"
   ],
   "snapName": "teams-ew",
   "snapDescription": "Microsoft Teams web wrapper for Linux",
