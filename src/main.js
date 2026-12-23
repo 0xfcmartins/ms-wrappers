@@ -72,10 +72,11 @@ function validateAppConfig(config) {
 
 // Enhanced IPC security with rate limiting
 class IPCRateLimiter {
+    windowLimit = 100;
+    windowMs = 60000;
+
     constructor() {
         this.requests = new Map();
-        this.windowLimit = 100;
-        this.windowMs = 60000;
     }
 
     isAllowed(senderId, channel) {
