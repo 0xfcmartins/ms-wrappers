@@ -172,30 +172,9 @@ function setupEnhancedMemoryManagement() {
 
 // Network connectivity monitoring
 function setupNetworkMonitoring(window) {
-    const checkConnectivity = async () => {
-        try {
-            const request = net.request(appConfig.url);
-            return new Promise((resolve) => {
-                const timeout = setTimeout(() => resolve(false), 5000);
-                request.on('response', () => {
-                    clearTimeout(timeout);
-                    resolve(true);
-                });
-                request.on('error', () => {
-                    clearTimeout(timeout);
-                    resolve(false);
-                });
-                request.end();
-            });
-        } catch {
-            return false;
-        }
-    };
-
-    setInterval(async () => {
-        const isOnline = await checkConnectivity();
+    setInterval(() => {
         if (window && !window.isDestroyed()) {
-            window.webContents.send('connectivity-status', { isOnline });
+            window.webContents.send('connectivity-status', { isOnline: net.isOnline() });
         }
     }, 30000);
 }
